@@ -29,7 +29,7 @@
 - 不再在 `OnUpdate` 里周期性写 `DataStat.rankScore/bestRankScore/daoXinRanks/...`。
 - 还是用原来的覆盖算法，但只在一段同步的显示方法内生效：资料卡 `UserInfoItem.OnStart/RefreshCharacter`、资料卡外层 `UserInfoPart.OnEnable`、战绩统计 `UserRecordPartStat.RefreshStat`、角色详情 `CharacterDetailPanel.RefreshCharInfo`、房间选角 `RoomCharacterSelectionItem.SetData`、好友自己项 `FriendSelfItem.RefreshSelf`、道印/师父/徒弟展示等。
 - 这些方法返回前在 Postfix 里恢复所有真实字段；方法本身都是同步显示，不发起网络请求。若某个窗口异常跨帧，`Tick` 会强制恢复并打日志。
-- 排行榜自己的一行和房间道心分用直接的标签修改，不临时改共享数据。
+- 排行榜使用独立的显示数据，房间道心分直接改标签。
 - 战绩行、匹配加载、结算动画、房间玩家卡仍然是纯显示替换（原先就不改 `DataStat`）。
 
 之前已确认的出站路径：`RoomPanel.SyncCharacterInfoAsync`、`FriendPanel.RefreshSelfInfo`、仙府创建/加入、`TA50/Tower/Versus OnHide` 现在都只能读到真实数据，因为调用这些路径时假分窗口已经关闭。
@@ -107,6 +107,17 @@
 - 简介末尾增加 `*致敬超绝盗尊大王Airexplosion*`。
 - 发布前复查：运行期只保留临时 UI 窗口，跨帧保护没有触发；同步口子读取的都是真实 `DataStat`。
 
+## 0.4.2
+
+- 天梯榜和各角色道心榜会把自己移到配置分对应的位置，底部名次、滚动列表和点开后的资料同步。比如前几名是 10462、10152、8786 分，配置 10000 分时本地显示第 3 名。
+- 以游戏已加载的榜单为准。同分时新分数排在已有同分玩家之后；自己原分没变则保留原顺序。超出可见范围显示已知人数加 `+`，低于游戏查询门槛时显示「未上榜」。
+- 只替换列表显示用的玩家资料，保留游戏的榜单和名次缓存。改回 `-1` 后恢复原榜。
+
+## 0.4.3
+
+- 修复榜单出现并列时，分数更新了、自己的名次和榜中位置却没有更新的问题。按分数计算显示名次，例如 `1、2、2、4`。新分数与已有玩家相同时排在他们后面，显示同一名次。
+- 刷新时，选中行重新创建后也能按玩家 ID 和分数匹配。榜单重排结果及跳过原因可在模组日志中搜索 `[榜单]`。
+
 ## 配置
 
 | 键 | 默认 | 说明 |
@@ -121,6 +132,7 @@
 - `RankDreamMod`：入口，绑定配置。
 - `Game/FakeRankOverlay`：临时覆盖 `DataStat` 中展示分数的字段并保存原值；包含天梯、道心、各赛季统计和道心角色分。只在同步 UI 窗口内生效，Postfix 立即恢复。
 - `Game/RankDreamRuntime`：管理临时 UI 窗口、战绩行/匹配加载/结算动画的显示替换，以及对局结束后的配置回写。
+- `LeaderboardOrder` 计算自己和其他玩家的行号。`Game/LeaderboardOverlay` 在游戏填好列表后替换行数据，滚动和点击共用同一组行对象。标准 SDK 未附带 `FancyScrollView` 基类引用，`Game/Refl` 通过运行时类型调用列表刷新方法。
 - `ScoreRules`：纯逻辑，构造与原游戏一致的带颜色增减分富文本。
 
 ## 构建与验证

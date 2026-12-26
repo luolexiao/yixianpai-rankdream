@@ -30,6 +30,7 @@ namespace YxRankDream.Game
         bool _loggedMatchingEndRefresh;
         bool _loggedMatchingModeProbe;
         bool _loggedRecordChain;
+        LeaderboardOverlay _leaderboard;
         string _lastSyncedBattleKey = string.Empty;
         int _settleDaoCharId;
         bool _settleRankAnimPatched;
@@ -88,6 +89,9 @@ namespace YxRankDream.Game
             TryHookPrefix("MentorAnnouncePanel", "Refresh", 0, BeginUiFakeWindow, "MentorAnnouncePanel.Refresh");
             TryHookPostfix("MentorAnnouncePanel", "Refresh", 0, EndUiFakeWindow, "MentorAnnouncePanel.Refresh");
             TryHookPostfix("DaoXinLeaderboardSelfItem", "Refresh", 2, OnLeaderboardSelfRefreshPostfix, "DaoXinLeaderboardSelfItem.Refresh");
+            TryHookPrefix("LeaderboardPanel", "OnRankShowingInfoChanged", 1, OnRankSelection, "LeaderboardPanel.OnRankShowingInfoChanged");
+            TryHookPrefix("LeaderboardPanel", "OnDaoXinShowingInfoChanged", 1, OnDaoXinSelection, "LeaderboardPanel.OnDaoXinShowingInfoChanged");
+            TryHookPrefix("LeaderboardPanel", "OnHide", 0, OnLeaderboardHide, "LeaderboardPanel.OnHide");
             TryHookPostfix("RoomDaoXinPart", "Refresh", 1, OnRoomDaoXinRefreshPostfix, "RoomDaoXinPart.Refresh");
 
             _refreshWidgets = true;
@@ -111,6 +115,7 @@ namespace YxRankDream.Game
             float now = Time.realtimeSinceStartup;
             if (now < _nextApply) return;
             _nextApply = now + ApplyIntervalSeconds;
+            if (_leaderboard != null) RefreshLeaderboard();
             ApplyNow();
         }
 
@@ -120,6 +125,7 @@ namespace YxRankDream.Game
             _disposed = true;
             _uiFakeDepth = 0;
             RestoreUiFake();
+            ClearLeaderboard();
         }
 
         void ApplyNow()
@@ -509,22 +515,82 @@ namespace YxRankDream.Game
             item.RefreshCharacter();
         }
 
+        int LeaderboardTarget(int charId)
+        {
+            return charId == 0 ? GetRankTarget() : GetDaoXinTarget(charId);
+        }
+
         void OnLeaderboardSelfRefreshPostfix(HookContext h)
         {
-            if (_disposed) return;
+            if (_disposed || h.Args.Length < 2) return;
+            ClearLeaderboard(false);
             try
             {
-                DaoXinLeaderboardSelfItem item = h.Instance as DaoXinLeaderboardSelfItem;
-                if (item == null || h.Args == null || h.Args.Length < 2) return;
                 int charId = (int)h.Args[1];
-                int target = charId == 0 ? GetRankTarget() : GetDaoXinTarget(charId);
-                if (target < 0) return;
-                TextMeshProUGUI label = item.FindComponent<TextMeshProUGUI>("ScoreLabel", true);
-                if (label != null) label.text = target.ToString(CultureInfo.InvariantCulture);
+                if (charId < 0) return;
+                _leaderboard = new LeaderboardOverlay((DaoXinLeaderboardSelfItem)h.Instance,
+                    (int)h.Args[0], charId, _ctx.Log);
+                _leaderboard.SetScore(LeaderboardTarget(charId));
             }
             catch (Exception e)
             {
-                _ctx.Log.Warn(RankDreamMessages.LogPrefix + "改写排行榜自己的分数失败：" + e.Message);
+                _ctx.Log.Warn(RankDreamMessages.LogPrefix + "[榜单] 读取排行榜失败：" + e.GetType().Name + " " + e.Message);
+            }
+        }
+
+        bool OnRankSelection(HookContext h)
+        {
+            return OnLeaderboardSelection(h, 0);
+        }
+
+        bool OnDaoXinSelection(HookContext h)
+        {
+            return OnLeaderboardSelection(h, ((LeaderboardPanel)h.Instance).characterId);
+        }
+
+        bool OnLeaderboardSelection(HookContext h, int charId)
+        {
+            if (_disposed || _leaderboard == null || _leaderboard.CharId != charId) return true;
+            try
+            {
+                _leaderboard.Select((LeaderboardPanel)h.Instance, h, LeaderboardTarget(charId));
+            }
+            catch (Exception e)
+            {
+                ClearLeaderboard();
+                _ctx.Log.Warn(RankDreamMessages.LogPrefix + "[榜单] 重排失败：" + e.GetType().Name + " " + e.Message);
+            }
+            return true;
+        }
+
+        void RefreshLeaderboard()
+        {
+            try
+            {
+                _leaderboard.Refresh(LeaderboardTarget(_leaderboard.CharId));
+            }
+            catch (Exception e)
+            {
+                ClearLeaderboard();
+                _ctx.Log.Warn(RankDreamMessages.LogPrefix + "[榜单] 更新本地排名失败：" + e.GetType().Name + " " + e.Message);
+            }
+        }
+
+        bool OnLeaderboardHide(HookContext h)
+        {
+            ClearLeaderboard();
+            return true;
+        }
+
+        void ClearLeaderboard(bool restoreLabels = true)
+        {
+            LeaderboardOverlay previous = _leaderboard;
+            _leaderboard = null;
+            if (previous == null) return;
+            try { previous.Restore(restoreLabels); }
+            catch (Exception e)
+            {
+                _ctx.Log.Warn(RankDreamMessages.LogPrefix + "还原排行榜失败：" + e.Message);
             }
         }
 
