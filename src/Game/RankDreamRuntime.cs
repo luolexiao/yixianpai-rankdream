@@ -528,6 +528,9 @@ namespace YxRankDream.Game
             {
                 int charId = (int)h.Args[1];
                 if (charId < 0) return;
+                // Default -1 means "show the real board": don't even create an
+                // overlay, so the disabled state never touches leaderboard fields.
+                if (LeaderboardTarget(charId) < 0) return;
                 _leaderboard = new LeaderboardOverlay((DaoXinLeaderboardSelfItem)h.Instance,
                     (int)h.Args[0], charId, _ctx.Log);
                 _leaderboard.SetScore(LeaderboardTarget(charId));
